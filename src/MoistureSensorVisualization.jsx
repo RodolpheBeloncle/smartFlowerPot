@@ -2,7 +2,6 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { OpenRouterMonitor } from './components/OpenRouterMonitor';
 
 const MoistureSensorVisualization = () => {
   const [moistureLevel, setMoistureLevel] = useState(65);
@@ -14,6 +13,8 @@ const MoistureSensorVisualization = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [loadingModel, setLoadingModel] = useState(false);
   const loadedModelsRef = useRef([]);
+  const [selectedModelId, setSelectedModelId] = useState(null);
+  const [cameraDistance, setCameraDistance] = useState(12);
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
   const rendererRef = useRef(null);
@@ -33,6 +34,11 @@ const MoistureSensorVisualization = () => {
   const sleepRef = useRef(false);
   const pumpRefState = useRef(false);
   const hoseCurveRef = useRef(null);
+  const cameraDistanceRef = useRef(12);
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const mouseRef = useRef(new THREE.Vector2());
+  const selectedObjectRef = useRef(null);
+  const dragPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
 
   // Update refs when state changes
   useEffect(() => {
@@ -1619,6 +1625,42 @@ const MoistureSensorVisualization = () => {
 
   // Mouse/touch handlers
   const handlePointerDown = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !cameraRef.current || !sceneRef.current) return;
+
+    const rect = canvas.getBoundingClientRect();
+    mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    // Check if clicking on a loaded model (with Shift key for model dragging)
+    if (e.shiftKey && loadedModelsRef.current.length > 0) {
+      raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
+
+      const modelObjects = loadedModelsRef.current.map(m => m.object);
+      const intersects = raycasterRef.current.intersectObjects(modelObjects, true);
+
+      if (intersects.length > 0) {
+        // Find the root model object
+        let obj = intersects[0].object;
+        while (obj.parent && !loadedModelsRef.current.find(m => m.object === obj)) {
+          obj = obj.parent;
+        }
+
+        const modelInfo = loadedModelsRef.current.find(m => m.object === obj);
+        if (modelInfo) {
+          selectedObjectRef.current = modelInfo.object;
+          setSelectedModelId(modelInfo.id);
+          autoRotateRef.current = false;
+
+          // Set drag plane at object's Y position
+          dragPlaneRef.current.constant = -modelInfo.object.position.y;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+    }
+
+    // Default: rotate scene
     isDraggingRef.current = true;
     autoRotateRef.current = false;
     lastMouseRef.current = { x: e.clientX, y: e.clientY };
@@ -1626,6 +1668,35 @@ const MoistureSensorVisualization = () => {
   };
 
   const handlePointerMove = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    // If dragging a model
+    if (selectedObjectRef.current && cameraRef.current) {
+      const rect = canvas.getBoundingClientRect();
+      mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
+
+      const intersectPoint = new THREE.Vector3();
+      raycasterRef.current.ray.intersectPlane(dragPlaneRef.current, intersectPoint);
+
+      if (intersectPoint) {
+        // Apply inverse of mainGroup rotation to get local position
+        const mainGroup = sceneRef.current?.userData?.mainGroup;
+        if (mainGroup) {
+          const inverseMatrix = new THREE.Matrix4().copy(mainGroup.matrixWorld).invert();
+          intersectPoint.applyMatrix4(inverseMatrix);
+        }
+
+        selectedObjectRef.current.position.x = intersectPoint.x;
+        selectedObjectRef.current.position.z = intersectPoint.z;
+      }
+      return;
+    }
+
+    // Default: rotate scene
     if (!isDraggingRef.current) return;
     const deltaX = e.clientX - lastMouseRef.current.x;
     const deltaY = e.clientY - lastMouseRef.current.y;
@@ -1637,13 +1708,59 @@ const MoistureSensorVisualization = () => {
   };
 
   const handlePointerUp = (e) => {
+    if (selectedObjectRef.current) {
+      selectedObjectRef.current = null;
+      setSelectedModelId(null);
+    }
+
     isDraggingRef.current = false;
     e.currentTarget.releasePointerCapture(e.pointerId);
     // Resume auto-rotate after 3 seconds
     setTimeout(() => {
-      if (!isDraggingRef.current) autoRotateRef.current = true;
+      if (!isDraggingRef.current && !selectedObjectRef.current) autoRotateRef.current = true;
     }, 3000);
   };
+
+  // Zoom with mouse wheel
+  const handleWheel = useCallback((e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 1.1 : 0.9;
+    const newDistance = Math.max(5, Math.min(30, cameraDistanceRef.current * delta));
+    cameraDistanceRef.current = newDistance;
+    setCameraDistance(newDistance);
+
+    if (cameraRef.current) {
+      const direction = new THREE.Vector3();
+      cameraRef.current.getWorldDirection(direction);
+      cameraRef.current.position.set(0, 4, newDistance);
+      cameraRef.current.lookAt(0, 0, 0);
+    }
+  }, []);
+
+  // Move selected model up/down with arrow keys
+  const handleKeyDown = useCallback((e) => {
+    if (!selectedObjectRef.current) return;
+
+    const moveSpeed = 0.2;
+    switch (e.key) {
+      case 'ArrowUp':
+        selectedObjectRef.current.position.y += moveSpeed;
+        break;
+      case 'ArrowDown':
+        selectedObjectRef.current.position.y -= moveSpeed;
+        break;
+      case 'ArrowLeft':
+        selectedObjectRef.current.rotation.y -= 0.1;
+        break;
+      case 'ArrowRight':
+        selectedObjectRef.current.rotation.y += 0.1;
+        break;
+      case 'Escape':
+        selectedObjectRef.current = null;
+        setSelectedModelId(null);
+        break;
+    }
+  }, []);
 
   // Load 3D model from file
   const loadModel = useCallback((file) => {
@@ -1768,6 +1885,20 @@ const MoistureSensorVisualization = () => {
     }
   }, [initScene]);
 
+  // Setup wheel and keyboard event listeners
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      canvas.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleWheel, handleKeyDown]);
+
   // Utility functions
   const getMoistureColor = (level) => {
     if (level < 30) return '#ef4444';
@@ -1787,8 +1918,6 @@ const MoistureSensorVisualization = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-4 md:p-6">
-      {/* Moniteur OpenRouter intégré */}
-      <OpenRouterMonitor />
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <div className="text-center mb-8">
@@ -1866,10 +1995,21 @@ const MoistureSensorVisualization = () => {
               {loadedModels.length > 0 && (
                 <div className="mt-4 p-3 bg-slate-800/50 rounded-xl">
                   <h3 className="text-sm font-semibold text-slate-300 mb-2">Modeles charges ({loadedModels.length})</h3>
+                  <p className="text-xs text-slate-500 mb-2">Shift+clic pour deplacer | Fleches pour ajuster</p>
                   <div className="space-y-2">
                     {loadedModels.map((model) => (
-                      <div key={model.id} className="flex items-center justify-between bg-slate-700/50 rounded-lg px-3 py-2">
-                        <span className="text-sm text-slate-300 truncate flex-1">{model.name}</span>
+                      <div
+                        key={model.id}
+                        className={`flex items-center justify-between rounded-lg px-3 py-2 transition-all ${
+                          selectedModelId === model.id
+                            ? 'bg-cyan-600/30 border border-cyan-500/50'
+                            : 'bg-slate-700/50'
+                        }`}
+                      >
+                        <span className="text-sm text-slate-300 truncate flex-1">
+                          {selectedModelId === model.id && <span className="text-cyan-400 mr-1">●</span>}
+                          {model.name}
+                        </span>
                         <button
                           onClick={() => removeModel(model.id)}
                           className="ml-2 text-red-400 hover:text-red-300 transition-colors"
@@ -1881,6 +2021,10 @@ const MoistureSensorVisualization = () => {
                         </button>
                       </div>
                     ))}
+                  </div>
+                  <div className="mt-3 text-xs text-slate-500 space-y-1">
+                    <p>↑↓ Monter/Descendre | ←→ Rotation</p>
+                    <p>Molette: Zoom ({cameraDistance.toFixed(1)})</p>
                   </div>
                 </div>
               )}
