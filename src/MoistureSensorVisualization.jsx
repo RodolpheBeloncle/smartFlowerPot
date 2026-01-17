@@ -1531,7 +1531,10 @@ const MoistureSensorVisualization = () => {
 
   // Handle keyboard and wheel events for positioning
   useEffect(() => {
+    console.log("MoistureSensorVisualization mounted");
     const handleKeyDown = (e) => {
+      if (!targetPositionRef.current) return;
+      
       const step = 0.5;
       switch (e.key) {
         case 'ArrowUp':
@@ -1552,23 +1555,40 @@ const MoistureSensorVisualization = () => {
     };
 
     const canvas = canvasRef.current;
+    
+    // Safely handle wheel event
     const handleWheel = (e) => {
-      e.preventDefault();
+      if (!targetPositionRef.current) return;
+      
+      // Check if event is cancelable before preventing default
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      
       // Adjust sensitivity for trackpad/mouse wheel
       const sensitivity = 0.005;
       targetPositionRef.current.x -= e.deltaX * sensitivity;
       targetPositionRef.current.y += e.deltaY * sensitivity;
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    if (canvas) {
-      canvas.addEventListener('wheel', handleWheel, { passive: false });
+    try {
+      window.addEventListener('keydown', handleKeyDown);
+      if (canvas) {
+        // Use active listener to allow preventDefault
+        canvas.addEventListener('wheel', handleWheel, { passive: false });
+      }
+    } catch (err) {
+      console.error("Error adding event listeners:", err);
     }
 
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      if (canvas) {
-        canvas.removeEventListener('wheel', handleWheel);
+      try {
+        window.removeEventListener('keydown', handleKeyDown);
+        if (canvas) {
+          canvas.removeEventListener('wheel', handleWheel);
+        }
+      } catch (err) {
+        console.error("Error removing event listeners:", err);
       }
     };
   }, []);
