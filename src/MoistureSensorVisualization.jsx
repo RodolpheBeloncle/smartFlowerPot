@@ -15,6 +15,8 @@ const MoistureSensorVisualization = () => {
   const frameRef = useRef(null);
   const rotationRef = useRef({ x: -0.2, y: 0 });
   const targetRotationRef = useRef({ x: -0.2, y: 0 });
+  const positionRef = useRef({ x: 0, y: 0 });
+  const targetPositionRef = useRef({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const autoRotateRef = useRef(true);
@@ -1292,9 +1294,15 @@ const MoistureSensorVisualization = () => {
       rotationRef.current.x += (targetRotationRef.current.x - rotationRef.current.x) * 0.08;
       rotationRef.current.y += (targetRotationRef.current.y - rotationRef.current.y) * 0.08;
 
+      // Smooth position interpolation
+      positionRef.current.x += (targetPositionRef.current.x - positionRef.current.x) * 0.08;
+      positionRef.current.y += (targetPositionRef.current.y - positionRef.current.y) * 0.08;
+
       if (scene.userData.mainGroup) {
         scene.userData.mainGroup.rotation.x = rotationRef.current.x;
         scene.userData.mainGroup.rotation.y = rotationRef.current.y;
+        scene.userData.mainGroup.position.x = positionRef.current.x;
+        scene.userData.mainGroup.position.y = positionRef.current.y;
       }
 
       // Enhanced plant animation with realistic moisture response
@@ -1543,6 +1551,29 @@ const MoistureSensorVisualization = () => {
     return { text: 'Bien humide', icon: '💦' };
   };
 
+  const handleMoveObject = (direction) => {
+    const step = 1.0;
+    switch (direction) {
+      case 'up':
+        targetPositionRef.current.y += step;
+        break;
+      case 'down':
+        targetPositionRef.current.y -= step;
+        break;
+      case 'left':
+        targetPositionRef.current.x -= step;
+        break;
+      case 'right':
+        targetPositionRef.current.x += step;
+        break;
+      case 'reset':
+        targetPositionRef.current = { x: 0, y: 0 };
+        break;
+      default:
+        break;
+    }
+  };
+
   const status = getMoistureStatus(moistureLevel);
 
   return (
@@ -1585,6 +1616,61 @@ const MoistureSensorVisualization = () => {
                   <div className={`w-2 h-2 rounded-full ${isDeepSleep ? 'bg-orange-500' : 'bg-emerald-500 animate-pulse'}`} />
                   {isDeepSleep ? 'Mode veille' : 'Actif'}
                 </span>
+              </div>
+
+              {/* Position Controls */}
+              <div className="flex flex-col items-center gap-2 mt-4">
+                <span className="text-slate-400 text-xs uppercase tracking-wider">Position</span>
+                <div className="flex items-center gap-2 bg-slate-800/50 p-2 rounded-xl backdrop-blur border border-slate-700/50">
+                  <button 
+                    onClick={() => handleMoveObject('left')}
+                    className="p-2 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                    title="Gauche"
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                  <div className="flex flex-col gap-2">
+                    <button 
+                      onClick={() => handleMoveObject('up')}
+                      className="p-2 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                      title="Haut"
+                    >
+                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                      </svg>
+                    </button>
+                    <button 
+                      onClick={() => handleMoveObject('down')}
+                      className="p-2 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                      title="Bas"
+                    >
+                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </button>
+                  </div>
+                  <button 
+                    onClick={() => handleMoveObject('right')}
+                    className="p-2 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                    title="Droite"
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                  <div className="w-px h-8 bg-slate-700 mx-2"></div>
+                  <button 
+                    onClick={() => handleMoveObject('reset')}
+                    className="p-2 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                    title="Réinitialiser"
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
