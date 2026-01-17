@@ -11,7 +11,7 @@ export const useOpenRouterMonitor = () => {
       requests: 0,
       tokens: { input: 0, output: 0 },
       cost: 0,
-      startTime: new Date()
+      startTime: Date.now()
     },
     modelUsage: {},
     errorRate: 0,
@@ -192,7 +192,7 @@ export const useOpenRouterMonitor = () => {
         requests: 0,
         tokens: { input: 0, output: 0 },
         cost: 0,
-        startTime: new Date()
+        startTime: Date.now()
       }
     }));
     setAlerts([]);
