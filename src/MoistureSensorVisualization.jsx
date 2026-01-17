@@ -1,5 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OpenRouterMonitor } from './components/OpenRouterMonitor';
 
 const MoistureSensorVisualization = () => {
@@ -8,6 +10,10 @@ const MoistureSensorVisualization = () => {
   const [batteryLevel, setBatteryLevel] = useState(85);
   const [pumpActive, setPumpActive] = useState(false);
   const [waterLevel, setWaterLevel] = useState(70);
+  const [loadedModels, setLoadedModels] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [loadingModel, setLoadingModel] = useState(false);
+  const loadedModelsRef = useRef([]);
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
   const rendererRef = useRef(null);
@@ -65,10 +71,10 @@ const MoistureSensorVisualization = () => {
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
     canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
 
-    // Scene
+    // Scene - Daylight ambiance
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0a15);
-    scene.fog = new THREE.Fog(0x0a0a15, 15, 35);
+    scene.background = new THREE.Color(0x87ceeb); // Sky blue
+    scene.fog = new THREE.Fog(0x87ceeb, 20, 50);
     sceneRef.current = scene;
 
     // Get canvas dimensions with fallback defaults
@@ -108,7 +114,7 @@ const MoistureSensorVisualization = () => {
     renderer.gammaFactor = 2.2;
     renderer.gammaOutput = true;
     renderer.sortObjects = true;
-    renderer.setClearColor(0x0a0a15, 1.0);
+    renderer.setClearColor(0x87ceeb, 1.0);
     
     // Anti-aliasing enhancements
     renderer.setScissorTest(false);
@@ -189,12 +195,12 @@ const MoistureSensorVisualization = () => {
     scene.add(bottomLight);
     scene.add(bottomLight.target);
 
-    // Ambient Light - Base illumination
-    const ambientLight = new THREE.AmbientLight(0x2c3e50, 0.4);
+    // Ambient Light - Bright daylight base illumination
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
     scene.add(ambientLight);
 
-    // Hemisphere Light - Sky/ground simulation
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x2c3e50, 0.6);
+    // Hemisphere Light - Sky/ground simulation for daylight
+    const hemiLight = new THREE.HemisphereLight(0x87ceeb, 0x8b7355, 0.8);
     hemiLight.position.set(0, 10, 0);
     scene.add(hemiLight);
 
@@ -226,9 +232,9 @@ const MoistureSensorVisualization = () => {
     // ===== GROUND PLANE =====
     const groundGeo = new THREE.PlaneGeometry(30, 30);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1a2e,
-      roughness: 0.9,
-      metalness: 0.1
+      color: 0x90a955, // Green grass color for daylight
+      roughness: 0.95,
+      metalness: 0.0
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
@@ -549,8 +555,9 @@ const MoistureSensorVisualization = () => {
 
     // ===== ENHANCED CAPACITIVE MOISTURE SENSOR =====
     const sensorGroup = new THREE.Group();
-    sensorGroup.position.set(-1.8, -0.2, 0.6);
-    sensorGroup.rotation.z = 0.1;
+    sensorGroup.position.set(-2.5, -0.6, 0.3);
+    sensorGroup.rotation.z = 0.15;
+    sensorGroup.scale.setScalar(0.6); // Scale down to fit in pot
 
     // Main PCB board
     const pcbGeo = new THREE.BoxGeometry(0.8, 2.5, 0.15);
@@ -1638,6 +1645,122 @@ const MoistureSensorVisualization = () => {
     }, 3000);
   };
 
+  // Load 3D model from file
+  const loadModel = useCallback((file) => {
+    if (!sceneRef.current) return;
+
+    setLoadingModel(true);
+    const loader = new GLTFLoader();
+
+    // Setup DRACO decoder for compressed models
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    loader.setDRACOLoader(dracoLoader);
+
+    const url = URL.createObjectURL(file);
+
+    loader.load(
+      url,
+      (gltf) => {
+        const model = gltf.scene;
+
+        // Calculate bounding box to center and scale the model
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+
+        // Scale model to fit nicely in scene (max 2 units)
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scale = 2 / maxDim;
+        model.scale.setScalar(scale);
+
+        // Center the model
+        model.position.x = -center.x * scale;
+        model.position.y = -center.y * scale + 1;
+        model.position.z = -center.z * scale + 3;
+
+        // Enable shadows
+        model.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+
+        // Add to scene
+        sceneRef.current.userData.mainGroup.add(model);
+
+        // Track loaded model
+        const modelInfo = { id: Date.now(), name: file.name, object: model };
+        loadedModelsRef.current.push(modelInfo);
+        setLoadedModels([...loadedModelsRef.current]);
+
+        URL.revokeObjectURL(url);
+        setLoadingModel(false);
+      },
+      (progress) => {
+        console.log('Loading progress:', (progress.loaded / progress.total * 100).toFixed(0) + '%');
+      },
+      (error) => {
+        console.error('Error loading model:', error);
+        URL.revokeObjectURL(url);
+        setLoadingModel(false);
+      }
+    );
+  }, []);
+
+  // Remove a loaded model
+  const removeModel = useCallback((modelId) => {
+    const modelIndex = loadedModelsRef.current.findIndex(m => m.id === modelId);
+    if (modelIndex !== -1) {
+      const model = loadedModelsRef.current[modelIndex];
+      if (model.object && sceneRef.current?.userData?.mainGroup) {
+        sceneRef.current.userData.mainGroup.remove(model.object);
+        model.object.traverse((child) => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) {
+              child.material.forEach(m => m.dispose());
+            } else {
+              child.material.dispose();
+            }
+          }
+        });
+      }
+      loadedModelsRef.current.splice(modelIndex, 1);
+      setLoadedModels([...loadedModelsRef.current]);
+    }
+  }, []);
+
+  // Drag and drop handlers
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    const validFiles = files.filter(file =>
+      file.name.endsWith('.glb') ||
+      file.name.endsWith('.gltf')
+    );
+
+    if (validFiles.length > 0) {
+      validFiles.forEach(file => loadModel(file));
+    }
+  }, [loadModel]);
+
   // Initialize scene
   useEffect(() => {
     if (canvasRef.current) {
@@ -1676,9 +1799,39 @@ const MoistureSensorVisualization = () => {
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          {/* 3D Canvas */}
+          {/* 3D Canvas with Drag & Drop */}
           <div className="xl:col-span-2">
-            <div className="bg-gradient-to-br from-slate-800/50 to-slate-900/50 rounded-3xl p-2 border border-slate-700/50 shadow-2xl backdrop-blur">
+            <div
+              className={`bg-gradient-to-br from-slate-800/50 to-slate-900/50 rounded-3xl p-2 border shadow-2xl backdrop-blur relative transition-all duration-200 ${
+                isDragging
+                  ? 'border-cyan-400 bg-cyan-500/10'
+                  : 'border-slate-700/50'
+              }`}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+            >
+              {/* Drag overlay */}
+              {isDragging && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/80 rounded-3xl">
+                  <div className="text-center">
+                    <div className="text-6xl mb-4">📦</div>
+                    <p className="text-cyan-400 text-xl font-semibold">Deposez votre modele 3D ici</p>
+                    <p className="text-slate-400 text-sm mt-2">Formats acceptes: .glb, .gltf</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Loading indicator */}
+              {loadingModel && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/80 rounded-3xl">
+                  <div className="text-center">
+                    <div className="animate-spin w-12 h-12 border-4 border-cyan-400 border-t-transparent rounded-full mx-auto mb-4"></div>
+                    <p className="text-cyan-400 text-lg">Chargement du modele...</p>
+                  </div>
+                </div>
+              )}
+
               <canvas
                 ref={canvasRef}
                 className="w-full aspect-video rounded-2xl cursor-grab active:cursor-grabbing"
@@ -1700,7 +1853,37 @@ const MoistureSensorVisualization = () => {
                   <div className={`w-2 h-2 rounded-full ${isDeepSleep ? 'bg-orange-500' : 'bg-emerald-500 animate-pulse'}`} />
                   {isDeepSleep ? 'Mode veille' : 'Actif'}
                 </span>
+                <span className="text-slate-600">|</span>
+                <span className="flex items-center gap-2">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                  </svg>
+                  Glissez un fichier .glb/.gltf
+                </span>
               </div>
+
+              {/* Loaded models list */}
+              {loadedModels.length > 0 && (
+                <div className="mt-4 p-3 bg-slate-800/50 rounded-xl">
+                  <h3 className="text-sm font-semibold text-slate-300 mb-2">Modeles charges ({loadedModels.length})</h3>
+                  <div className="space-y-2">
+                    {loadedModels.map((model) => (
+                      <div key={model.id} className="flex items-center justify-between bg-slate-700/50 rounded-lg px-3 py-2">
+                        <span className="text-sm text-slate-300 truncate flex-1">{model.name}</span>
+                        <button
+                          onClick={() => removeModel(model.id)}
+                          className="ml-2 text-red-400 hover:text-red-300 transition-colors"
+                          title="Supprimer le modele"
+                        >
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

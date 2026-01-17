@@ -154,14 +154,6 @@ export const OpenRouterMonitor = () => {
         </div>
       )}
 
-      {/* Config API */}
-      {!import.meta.env.VITE_OPENROUTER_API_KEY && (
-        <div className="mt-4 p-2 bg-yellow-500/20 border border-yellow-500/40 rounded-lg">
-          <p className="text-yellow-400 text-xs">
-            ⚠️ Set VITE_OPENROUTER_API_KEY in .env file
-          </p>
-        </div>
-      )}
     </div>
   );
 };
