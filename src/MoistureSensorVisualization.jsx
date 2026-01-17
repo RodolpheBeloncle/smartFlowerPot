@@ -71,22 +71,26 @@ const MoistureSensorVisualization = () => {
     scene.fog = new THREE.Fog(0x0a0a15, 15, 35);
     sceneRef.current = scene;
 
+    // Get canvas dimensions with fallback defaults
+    const width = canvas.clientWidth || 900;
+    const height = canvas.clientHeight || 550;
+
     // Camera
-    const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
     camera.position.set(0, 4, 12);
     camera.lookAt(0, 0, 0);
     cameraRef.current = camera;
 
     // Advanced Renderer Configuration
-    const renderer = new THREE.WebGLRenderer({ 
-      canvas, 
-      antialias: true, 
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
       alpha: true,
       powerPreference: "high-performance",
       stencil: false,
       depth: true
     });
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+    renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     
     // Advanced Shadow Configuration
@@ -459,22 +463,7 @@ const MoistureSensorVisualization = () => {
       leafShape.bezierCurveTo(width * 0.1, length * 1.1, -width * 0.1, length * 1.1, -width * 0.2, length);
       leafShape.bezierCurveTo(-width * 0.6, length * 0.6, -width * 0.3, length * 0.2, 0, 0);
 
-      // Add veins to leaf
-      const veinPath = new THREE.Path();
-      veinPath.moveTo(0, 0);
-      veinPath.lineTo(0, length * 0.8);
-      
-      // Side veins
-      for (let i = 0.2; i < 0.8; i += 0.2) {
-        const y = length * i;
-        veinPath.moveTo(0, y);
-        veinPath.lineTo(width * 0.3, y - length * 0.1);
-        veinPath.moveTo(0, y);
-        veinPath.lineTo(-width * 0.3, y - length * 0.1);
-      }
-      
-      leafShape.holes.push(veinPath.toShapes(false));
-
+      // Leaf geometry without vein holes (causes Three.js errors)
       const leafGeo = new THREE.ShapeGeometry(leafShape);
       leafGeo.computeVertexNormals();
       
