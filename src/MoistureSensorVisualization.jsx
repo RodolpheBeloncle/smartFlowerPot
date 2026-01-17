@@ -1529,6 +1529,50 @@ const MoistureSensorVisualization = () => {
     }, 3000);
   };
 
+  // Handle keyboard and wheel events for positioning
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const step = 0.5;
+      switch (e.key) {
+        case 'ArrowUp':
+          targetPositionRef.current.y += step;
+          break;
+        case 'ArrowDown':
+          targetPositionRef.current.y -= step;
+          break;
+        case 'ArrowLeft':
+          targetPositionRef.current.x -= step;
+          break;
+        case 'ArrowRight':
+          targetPositionRef.current.x += step;
+          break;
+        default:
+          break;
+      }
+    };
+
+    const canvas = canvasRef.current;
+    const handleWheel = (e) => {
+      e.preventDefault();
+      // Adjust sensitivity for trackpad/mouse wheel
+      const sensitivity = 0.005;
+      targetPositionRef.current.x -= e.deltaX * sensitivity;
+      targetPositionRef.current.y += e.deltaY * sensitivity;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    if (canvas) {
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
+    }
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      if (canvas) {
+        canvas.removeEventListener('wheel', handleWheel);
+      }
+    };
+  }, []);
+
   // Initialize scene
   useEffect(() => {
     if (canvasRef.current) {
