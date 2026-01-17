@@ -26,6 +26,7 @@ const MoistureSensorVisualization = () => {
   const moistureRef = useRef(65);
   const sleepRef = useRef(false);
   const pumpRefState = useRef(false);
+  const hoseCurveRef = useRef(null);
 
   // Update refs when state changes
   useEffect(() => {
@@ -42,6 +43,27 @@ const MoistureSensorVisualization = () => {
 
   const initScene = useCallback((canvas) => {
     if (!canvas || rendererRef.current) return;
+
+    // Handle WebGL context loss
+    const handleContextLost = (event) => {
+      event.preventDefault();
+      console.warn('WebGL context lost. Attempting to restore...');
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+    };
+
+    const handleContextRestored = () => {
+      console.log('WebGL context restored. Reinitializing scene...');
+      // Clear refs to allow reinitialization
+      rendererRef.current = null;
+      sceneRef.current = null;
+      initScene(canvas);
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
 
     // Scene
     const scene = new THREE.Scene();
@@ -106,13 +128,17 @@ const MoistureSensorVisualization = () => {
     scene.environment = envTexture;
     scene.backgroundBlurriness = 0.05;
     
+    // Adaptive shadow quality based on device capability
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    const shadowMapSize = isMobile ? 1024 : Math.min(2048, renderer.capabilities.maxTextureSize);
+
     // Main Key Light - Soft cinematic light
     const mainLight = new THREE.DirectionalLight(0xffffff, 3.5);
     mainLight.position.set(12, 15, 8);
     mainLight.target.position.set(0, 0, 0);
     mainLight.castShadow = true;
-    mainLight.shadow.mapSize.width = 8192;
-    mainLight.shadow.mapSize.height = 8192;
+    mainLight.shadow.mapSize.width = shadowMapSize;
+    mainLight.shadow.mapSize.height = shadowMapSize;
     mainLight.shadow.camera.near = 0.1;
     mainLight.shadow.camera.far = 100;
     mainLight.shadow.camera.left = -20;
@@ -317,49 +343,64 @@ const MoistureSensorVisualization = () => {
     soil.userData = { type: 'soil', material: soilMat };
     potGroup.add(soil);
 
-    // Enhanced soil details with varied textures
-    for (let i = 0; i < 30; i++) {
-      const size = 0.06 + Math.random() * 0.08;
-      const bumpGeo = new THREE.DodecahedronGeometry(size, 0);
-      
-      // Varied soil particle colors
-      const baseColor = new THREE.Color(0x3d2817);
-      const variation = Math.random();
-      const bumpColor = variation < 0.3 
-        ? baseColor.lerp(new THREE.Color(0x2a1a0f), variation)
-        : baseColor.lerp(new THREE.Color(0x4a3828), variation * 0.5);
-      
-      const bumpMat = new THREE.MeshPhysicalMaterial({
-        color: bumpColor,
-        roughness: 0.9 + Math.random() * 0.1,
-        metalness: 0.0,
-        clearcoat: Math.random() * 0.1,
-        envMapIntensity: 0.05
-      });
-      
-      const bump = new THREE.Mesh(bumpGeo, bumpMat);
+    // Enhanced soil details using InstancedMesh for better performance
+    const soilParticleCount = 30;
+    const soilParticleGeo = new THREE.DodecahedronGeometry(0.07, 0);
+    const soilParticleMat = new THREE.MeshPhysicalMaterial({
+      color: 0x3d2817,
+      roughness: 0.95,
+      metalness: 0.0,
+      clearcoat: 0.05,
+      envMapIntensity: 0.05
+    });
+
+    const soilParticles = new THREE.InstancedMesh(soilParticleGeo, soilParticleMat, soilParticleCount);
+    soilParticles.castShadow = true;
+    soilParticles.receiveShadow = true;
+
+    const tempMatrix = new THREE.Matrix4();
+    const tempPosition = new THREE.Vector3();
+    const tempQuaternion = new THREE.Quaternion();
+    const tempScale = new THREE.Vector3();
+    const tempEuler = new THREE.Euler();
+
+    for (let i = 0; i < soilParticleCount; i++) {
       const angle = Math.random() * Math.PI * 2;
       const radius = Math.random() * 0.95;
       const height = 1.85 + Math.random() * 0.15;
-      
-      bump.position.set(
+      const scale = 0.8 + Math.random() * 0.4;
+
+      tempPosition.set(
         Math.cos(angle) * radius + (Math.random() - 0.5) * 0.1,
         height,
         Math.sin(angle) * radius + (Math.random() - 0.5) * 0.1
       );
-      
-      // Random rotation for natural look
-      bump.rotation.set(
+
+      tempEuler.set(
         Math.random() * Math.PI,
         Math.random() * Math.PI,
         Math.random() * Math.PI
       );
-      
-      bump.castShadow = true;
-      bump.receiveShadow = true;
-      bump.userData = { type: 'soil_particle' };
-      potGroup.add(bump);
+      tempQuaternion.setFromEuler(tempEuler);
+
+      tempScale.set(scale, scale, scale);
+
+      tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
+      soilParticles.setMatrixAt(i, tempMatrix);
+
+      // Vary color per instance
+      const baseColor = new THREE.Color(0x3d2817);
+      const variation = Math.random();
+      const particleColor = variation < 0.3
+        ? baseColor.clone().lerp(new THREE.Color(0x2a1a0f), variation)
+        : baseColor.clone().lerp(new THREE.Color(0x4a3828), variation * 0.5);
+      soilParticles.setColorAt(i, particleColor);
     }
+
+    soilParticles.instanceMatrix.needsUpdate = true;
+    if (soilParticles.instanceColor) soilParticles.instanceColor.needsUpdate = true;
+    soilParticles.userData = { type: 'soil_particles' };
+    potGroup.add(soilParticles);
 
     mainGroup.add(potGroup);
 
@@ -1032,6 +1073,7 @@ const MoistureSensorVisualization = () => {
       new THREE.Vector3(-2.5, 2.2, 0)
     ];
     const hoseCurve = new THREE.CatmullRomCurve3(hosePoints);
+    hoseCurveRef.current = hoseCurve;
     const hoseGeo = new THREE.TubeGeometry(hoseCurve, 80, 0.12, 16, false);
     
     // Realistic hose material with rubber-like properties
@@ -1421,12 +1463,12 @@ const MoistureSensorVisualization = () => {
         }
 
         // Water flow animation
-        if (waterFlowRef.current) {
+        if (waterFlowRef.current && hoseCurveRef.current) {
           waterFlowRef.current.material.opacity = 0.8;
           const positions = waterFlowRef.current.geometry.attributes.position.array;
           for (let i = 0; i < positions.length / 3; i++) {
             const t = (i / (positions.length / 3) + time * 0.5) % 1;
-            const point = hoseCurve.getPoint(t);
+            const point = hoseCurveRef.current.getPoint(t);
             positions[i * 3] = point.x;
             positions[i * 3 + 1] = point.y;
             positions[i * 3 + 2] = point.z;
@@ -1478,19 +1520,105 @@ const MoistureSensorVisualization = () => {
     };
     animate();
 
-    // Handle resize
+    // Handle resize with proper canvas sizing
     const handleResize = () => {
       if (!canvas || !camera || !renderer) return;
-      camera.aspect = canvas.clientWidth / canvas.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+
+      // Get the actual display size of the canvas
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+
+      // Check if the canvas size actually changed
+      const needsResize = canvas.width !== width || canvas.height !== height;
+
+      if (needsResize) {
+        // Update canvas internal resolution to match display size
+        canvas.width = width;
+        canvas.height = height;
+
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, height, false); // false to not set CSS style
+      }
     };
+
+    // Initial resize to set proper dimensions
+    handleResize();
+
     window.addEventListener('resize', handleResize);
 
     return () => {
       window.removeEventListener('resize', handleResize);
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
+
+      // Remove WebGL context event listeners
+      if (canvas) {
+        canvas.removeEventListener('webglcontextlost', handleContextLost);
+        canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+      }
+
+      // Dispose of all Three.js resources to prevent memory leaks
+      if (sceneRef.current) {
+        sceneRef.current.traverse((object) => {
+          if (object.geometry) {
+            object.geometry.dispose();
+          }
+          if (object.material) {
+            if (Array.isArray(object.material)) {
+              object.material.forEach((material) => {
+                disposeMaterial(material);
+              });
+            } else {
+              disposeMaterial(object.material);
+            }
+          }
+        });
+
+        // Dispose environment texture
+        if (sceneRef.current.environment) {
+          sceneRef.current.environment.dispose();
+        }
+      }
+
+      // Dispose renderer
+      if (rendererRef.current) {
+        rendererRef.current.dispose();
+        rendererRef.current.forceContextLoss();
+        rendererRef.current = null;
+      }
+
+      // Clear refs
+      sceneRef.current = null;
+      cameraRef.current = null;
+      plantRef.current = null;
+      waterParticlesRef.current = null;
+      ledRef.current = null;
+      pumpRef.current = null;
+      waterFlowRef.current = null;
+      hoseCurveRef.current = null;
     };
+
+    function disposeMaterial(material) {
+      if (material.map) material.map.dispose();
+      if (material.lightMap) material.lightMap.dispose();
+      if (material.bumpMap) material.bumpMap.dispose();
+      if (material.normalMap) material.normalMap.dispose();
+      if (material.specularMap) material.specularMap.dispose();
+      if (material.envMap) material.envMap.dispose();
+      if (material.alphaMap) material.alphaMap.dispose();
+      if (material.aoMap) material.aoMap.dispose();
+      if (material.displacementMap) material.displacementMap.dispose();
+      if (material.emissiveMap) material.emissiveMap.dispose();
+      if (material.gradientMap) material.gradientMap.dispose();
+      if (material.metalnessMap) material.metalnessMap.dispose();
+      if (material.roughnessMap) material.roughnessMap.dispose();
+      if (material.clearcoatMap) material.clearcoatMap.dispose();
+      if (material.clearcoatNormalMap) material.clearcoatNormalMap.dispose();
+      if (material.clearcoatRoughnessMap) material.clearcoatRoughnessMap.dispose();
+      if (material.transmissionMap) material.transmissionMap.dispose();
+      if (material.thicknessMap) material.thicknessMap.dispose();
+      material.dispose();
+    }
   }, []);
 
   // Mouse/touch handlers
@@ -1564,9 +1692,7 @@ const MoistureSensorVisualization = () => {
             <div className="bg-gradient-to-br from-slate-800/50 to-slate-900/50 rounded-3xl p-2 border border-slate-700/50 shadow-2xl backdrop-blur">
               <canvas
                 ref={canvasRef}
-                width={900}
-                height={550}
-                className="w-full rounded-2xl cursor-grab active:cursor-grabbing"
+                className="w-full aspect-video rounded-2xl cursor-grab active:cursor-grabbing"
                 style={{ touchAction: 'none' }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
