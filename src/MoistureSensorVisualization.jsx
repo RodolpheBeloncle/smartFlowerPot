@@ -22,6 +22,8 @@ const MoistureSensorVisualization = () => {
   const frameRef = useRef(null);
   const rotationRef = useRef({ x: -0.2, y: 0 });
   const targetRotationRef = useRef({ x: -0.2, y: 0 });
+  const positionRef = useRef({ x: 0, y: 0 });
+  const targetPositionRef = useRef({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const autoRotateRef = useRef(true);
@@ -1336,9 +1338,15 @@ const MoistureSensorVisualization = () => {
       rotationRef.current.x += (targetRotationRef.current.x - rotationRef.current.x) * 0.08;
       rotationRef.current.y += (targetRotationRef.current.y - rotationRef.current.y) * 0.08;
 
+      // Smooth position interpolation
+      positionRef.current.x += (targetPositionRef.current.x - positionRef.current.x) * 0.08;
+      positionRef.current.y += (targetPositionRef.current.y - positionRef.current.y) * 0.08;
+
       if (scene.userData.mainGroup) {
         scene.userData.mainGroup.rotation.x = rotationRef.current.x;
         scene.userData.mainGroup.rotation.y = rotationRef.current.y;
+        scene.userData.mainGroup.position.x = positionRef.current.x;
+        scene.userData.mainGroup.position.y = positionRef.current.y;
       }
 
       // Enhanced plant animation with realistic moisture response
@@ -1723,7 +1731,9 @@ const MoistureSensorVisualization = () => {
 
   // Zoom with mouse wheel
   const handleWheel = useCallback((e) => {
-    e.preventDefault();
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     const delta = e.deltaY > 0 ? 1.1 : 0.9;
     const newDistance = Math.max(5, Math.min(30, cameraDistanceRef.current * delta));
     cameraDistanceRef.current = newDistance;
@@ -1878,6 +1888,7 @@ const MoistureSensorVisualization = () => {
     }
   }, [loadModel]);
 
+
   // Initialize scene
   useEffect(() => {
     if (canvasRef.current) {
@@ -1912,6 +1923,29 @@ const MoistureSensorVisualization = () => {
     if (level < 50) return { text: 'Sec - A arroser bientot', icon: '💧' };
     if (level < 70) return { text: 'Optimal', icon: '✅' };
     return { text: 'Bien humide', icon: '💦' };
+  };
+
+  const handleMoveObject = (direction) => {
+    const step = 1.0;
+    switch (direction) {
+      case 'up':
+        targetPositionRef.current.y += step;
+        break;
+      case 'down':
+        targetPositionRef.current.y -= step;
+        break;
+      case 'left':
+        targetPositionRef.current.x -= step;
+        break;
+      case 'right':
+        targetPositionRef.current.x += step;
+        break;
+      case 'reset':
+        targetPositionRef.current = { x: 0, y: 0 };
+        break;
+      default:
+        break;
+    }
   };
 
   const status = getMoistureStatus(moistureLevel);

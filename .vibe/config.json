@@ -1,0 +1,42 @@
+{
+  "project": {
+    "name": "SmartFlowerPot",
+    "description": "Pot de fleur intelligent avec monitoring IoT",
+    "type": "react",
+    "framework": "vite",
+    "language": "javascript",
+    "workspace": "/Users/rodolphebeloncle/Desktop/smartFlowerPot"
+  },
+  "agents": {
+    "preferred": "opencode",
+    "available": ["opencode", "claude-code", "cursor-cli"]
+  },
+  "tasks": {
+    "templates": [
+      {
+        "name": "Feature Development",
+        "description": "Développer une nouvelle fonctionnalité",
+        "agent": "opencode"
+      },
+      {
+        "name": "Bug Fix",
+        "description": "Corriger un bug existant", 
+        "agent": "opencode"
+      },
+      {
+        "name": "UI Enhancement",
+        "description": "Améliorer l'interface utilisateur",
+        "agent": "claude-code"
+      },
+      {
+        "name": "Code Optimization",
+        "description": "Optimiser les performances du code",
+        "agent": "cursor-cli"
+      }
+    ]
+  },
+  "monitoring": {
+    "enabled": false,
+    "features": []
+  }
+}
